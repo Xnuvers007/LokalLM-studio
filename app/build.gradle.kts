@@ -37,7 +37,7 @@ val requestedVersionCode = providers.gradleProperty("lokallmVersionCode").orNull
 
 android {
     namespace = "id.lokallm.studio"
-    compileSdk = 34
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "id.lokallm.studio"
@@ -100,7 +100,7 @@ kotlin {
 }
 
 dependencies {
-    implementation("androidx.core:core-ktx:1.15.0")
+    implementation("androidx.core:core-ktx:1.18.0")
     implementation("com.google.ai.edge.litertlm:litertlm-android:0.21.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
     implementation("com.google.mlkit:text-recognition:16.0.1")
