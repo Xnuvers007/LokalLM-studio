@@ -1,0 +1,25 @@
+changelog:
+  exclude:
+    labels:
+      - ignore-for-release
+    authors:
+      - dependabot[bot]
+  categories:
+    - title: "🚀 Fitur baru"
+      labels:
+        - feature
+        - enhancement
+    - title: "🐛 Perbaikan bug"
+      labels:
+        - bug
+        - fix
+    - title: "📚 Dokumentasi"
+      labels:
+        - documentation
+    - title: "🔧 Maintenance"
+      labels:
+        - dependencies
+        - chore
+    - title: "📝 Perubahan lain"
+      labels:
+        - "*"

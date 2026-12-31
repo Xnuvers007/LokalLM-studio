@@ -1,0 +1,273 @@
+name: Build and Release APK
+
+# Cara utama:
+#   git tag v0.2.1
+#   git push origin v0.2.1
+#
+# Workflow ini juga bisa dijalankan manual dari tab Actions.
+# Signing memakai keystore CI khusus di signing/lokallm-ci-release.jks.
+# Tidak perlu GitHub Secrets. Karena keystore dan password ada di repo,
+# siapa pun dapat memakai key yang sama; gunakan hanya untuk project ini.
+
+"on":
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Versi tanpa huruf v, contoh 0.2.1"
+        required: true
+        default: "0.2.1"
+        type: string
+      version_code:
+        description: "versionCode Android. Kosongkan untuk memakai nilai dari app/build.gradle.kts"
+        required: false
+        default: ""
+        type: string
+      prerelease:
+        description: "Tandai sebagai pre-release"
+        required: false
+        default: false
+        type: boolean
+      signing_mode:
+        description: "public-ci untuk release tanpa secret; debug-fallback hanya untuk tes"
+        required: true
+        default: public-ci
+        type: choice
+        options:
+          - public-ci
+          - debug-fallback
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}-${{ inputs.version }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Build APK and publish GitHub Release
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout full history and tags
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve version and tag
+        id: version
+        shell: bash
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_VERSION_CODE: ${{ inputs.version_code }}
+          INPUT_PRERELEASE: ${{ inputs.prerelease }}
+          INPUT_SIGNING_MODE: ${{ inputs.signing_mode }}
+        run: |
+          set -euo pipefail
+
+          SOURCE_VERSION="$(grep -E '^[[:space:]]*versionName[[:space:]]*=' app/build.gradle.kts | head -n 1 | sed -E 's/.*"([^"]+)".*/\1/')"
+          SOURCE_VERSION_CODE="$(grep -E '^[[:space:]]*versionCode[[:space:]]*=' app/build.gradle.kts | head -n 1 | sed -E 's/.*\?:[[:space:]]*([0-9]+).*/\1/; t; s/.*=[[:space:]]*([0-9]+).*/\1/')"
+
+          if [[ "${GITHUB_EVENT_NAME}" == "push" ]]; then
+            TAG="${GITHUB_REF_NAME}"
+            VERSION="${TAG#v}"
+            PRERELEASE="false"
+            SIGNING_MODE="public-ci"
+
+            if [[ "${VERSION}" != "${SOURCE_VERSION}" ]]; then
+              echo "::error::Tag ${TAG} tidak sama dengan versionName ${SOURCE_VERSION} di app/build.gradle.kts."
+              echo "Naikkan versionName/versionCode dulu, commit, lalu buat tag baru."
+              exit 1
+            fi
+          else
+            VERSION="${INPUT_VERSION#v}"
+            TAG="v${VERSION}"
+            PRERELEASE="${INPUT_PRERELEASE:-false}"
+            SIGNING_MODE="${INPUT_SIGNING_MODE:-public-ci}"
+          fi
+
+          if [[ ! "${VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Versi tidak valid: ${VERSION}. Contoh yang benar: 0.2.1"
+            exit 1
+          fi
+
+          VERSION_CODE="${INPUT_VERSION_CODE:-${SOURCE_VERSION_CODE}}"
+          if [[ ! "${VERSION_CODE}" =~ ^[0-9]+$ ]]; then
+            echo "::error::versionCode tidak valid: ${VERSION_CODE}"
+            exit 1
+          fi
+
+          {
+            echo "version=${VERSION}"
+            echo "tag=${TAG}"
+            echo "version_code=${VERSION_CODE}"
+            echo "prerelease=${PRERELEASE}"
+            echo "signing_mode=${SIGNING_MODE}"
+          } >> "${GITHUB_OUTPUT}"
+
+          echo "Release ${TAG} (versionCode ${VERSION_CODE}, signing: ${SIGNING_MODE})"
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK packages
+        shell: bash
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "platform-tools" "platforms;android-34" "build-tools;35.0.0"
+
+      - name: Prepare release signing
+        id: signing
+        shell: bash
+        env:
+          SIGNING_MODE: ${{ steps.version.outputs.signing_mode }}
+        run: |
+          set -euo pipefail
+
+          if [[ "${SIGNING_MODE}" == "debug-fallback" ]]; then
+            echo "::warning::Memakai debug signing. APK hanya untuk tes dan signature-nya berbeda dari release GitHub."
+            echo "keystore_path=" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+
+          KEYSTORE_PATH="${GITHUB_WORKSPACE}/signing/lokallm-ci-release.jks"
+          if [[ ! -f "${KEYSTORE_PATH}" ]]; then
+            echo "::error::Keystore CI tidak ditemukan: signing/lokallm-ci-release.jks"
+            exit 1
+          fi
+
+          keytool -list \
+            -keystore "${KEYSTORE_PATH}" \
+            -storepass "lokallm-studio" \
+            -alias "lokallm" >/dev/null
+
+          echo "keystore_path=${KEYSTORE_PATH}" >> "${GITHUB_OUTPUT}"
+          echo "Public CI keystore berhasil dibaca. Tidak memakai GitHub Secrets."
+
+      - name: Make Gradle wrapper executable
+        run: chmod +x ./gradlew
+
+      - name: Build signed release APKs
+        shell: bash
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          VERSION_CODE: ${{ steps.version.outputs.version_code }}
+          SIGNING_MODE: ${{ steps.version.outputs.signing_mode }}
+          LOKALLM_KEYSTORE_PATH: ${{ steps.signing.outputs.keystore_path }}
+          LOKALLM_KEYSTORE_PASSWORD: lokallm-studio
+          LOKALLM_KEY_ALIAS: lokallm
+          LOKALLM_KEY_PASSWORD: lokallm-studio
+        run: |
+          set -euo pipefail
+          if [[ "${SIGNING_MODE}" == "debug-fallback" ]]; then
+            export LOKALLM_ALLOW_DEBUG_SIGNING="true"
+          fi
+
+          ./gradlew --no-daemon assembleRelease             "-PlokallmVersionName=${VERSION}"             "-PlokallmVersionCode=${VERSION_CODE}"             --stacktrace
+
+      - name: Collect APKs, verify signatures, and create checksums
+        shell: bash
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          rm -rf dist
+          mkdir -p dist
+
+          copy_apk() {
+            local pattern="$1"
+            local output="$2"
+            local source
+            source="$(find app/build/outputs/apk/release -maxdepth 1 -name "${pattern}" | head -n 1)"
+            if [[ -z "${source}" ]]; then
+              echo "::error::APK dengan pola ${pattern} tidak ditemukan."
+              find app/build/outputs/apk/release -maxdepth 1 -type f -print || true
+              exit 1
+            fi
+            cp "${source}" "dist/${output}"
+          }
+
+          copy_apk "*arm64-v8a*.apk" "LokalLM-Studio-v${VERSION}-arm64-v8a.apk"
+          copy_apk "*x86_64*.apk" "LokalLM-Studio-v${VERSION}-x86_64.apk"
+
+          if find app/build/outputs/apk/release -maxdepth 1 -name "*universal*.apk" | grep -q .; then
+            copy_apk "*universal*.apk" "LokalLM-Studio-v${VERSION}-universal64.apk"
+          else
+            copy_apk "app-release.apk" "LokalLM-Studio-v${VERSION}-universal64.apk"
+          fi
+
+          APKSIGNER="${ANDROID_HOME}/build-tools/35.0.0/apksigner"
+          for apk in dist/*.apk; do
+            echo "Verifying ${apk}"
+            "${APKSIGNER}" verify --verbose --print-certs "${apk}" >/dev/null
+          done
+
+          (
+            cd dist
+            sha256sum *.apk > SHA256SUMS.txt
+          )
+
+          ls -lh dist
+          cat dist/SHA256SUMS.txt
+
+      - name: Generate release caption and changelog
+        shell: bash
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          TAG: ${{ steps.version.outputs.tag }}
+          SIGNING_MODE: ${{ steps.version.outputs.signing_mode }}
+        run: |
+          set -euo pipefail
+          python3 scripts/generate_release_notes.py             --version "${VERSION}"             --tag "${TAG}"             --repository "${GITHUB_REPOSITORY}"             --dist dist             --changelog CHANGELOG.md             --signing-mode "${SIGNING_MODE}"             --output release-notes.md
+          cat release-notes.md
+
+      - name: Upload release files as workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: LokalLM-Studio-v${{ steps.version.outputs.version }}-release-apks
+          path: |
+            dist/*.apk
+            dist/SHA256SUMS.txt
+            release-notes.md
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        id: publish
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ steps.version.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: "🚀 LokalLM Studio Release `${{ steps.version.outputs.tag }}`"
+          body_path: release-notes.md
+          prerelease: ${{ steps.version.outputs.prerelease }}
+          generate_release_notes: false
+          fail_on_unmatched_files: true
+          overwrite_files: true
+          files: |
+            dist/*.apk
+            dist/SHA256SUMS.txt
+
+      - name: Write job summary
+        shell: bash
+        env:
+          RELEASE_URL: ${{ steps.publish.outputs.url }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          {
+            echo "## LokalLM Studio ${TAG} berhasil dirilis"
+            echo
+            echo "APK arm64-v8a, x86_64, universal64, dan SHA256SUMS.txt sudah masuk ke GitHub Release."
+            echo
+            echo "${RELEASE_URL}"
+          } >> "${GITHUB_STEP_SUMMARY}"

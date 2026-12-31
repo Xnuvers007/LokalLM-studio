@@ -1,0 +1,36 @@
+name: Bug report
+description: Laporkan bug LokalLM Studio
+title: "[Bug] "
+labels: [bug]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: Deskripsi bug
+      description: Jelaskan masalah dan langkah reproduksinya.
+    validations:
+      required: true
+  - type: input
+    id: app-version
+    attributes:
+      label: Versi LokalLM Studio
+      placeholder: 0.2.1
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: HP, Android, dan ABI
+      placeholder: Contoh merek/model, Android 14, arm64-v8a
+    validations:
+      required: true
+  - type: input
+    id: model
+    attributes:
+      label: Model AI
+      placeholder: Nama model dan format .litertlm/.gguf
+  - type: textarea
+    id: log
+    attributes:
+      label: Crash log
+      description: Hapus token, password, cookie, dan data pribadi sebelum menempel log.

@@ -1,0 +1,59 @@
+# Gradle / Android build output
+.gradle/
+build/
+app/build/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Local configuration
+local.properties
+keystore.properties
+*.jks
+!signing/lokallm-ci-release.jks
+*.keystore
+*.p12
+*.pem
+*.key
+
+# IDE
+.idea/
+*.iml
+.vscode/
+
+# Manual build / local toolchain / dependencies
+manual-build/
+toolchain/
+*.apk
+*.aab
+*.idsig
+*.ap_
+
+# AI models and user files
+*.gguf
+*.litertlm
+*.bin
+*.safetensors
+models/
+workspace-files/
+
+# Logs and temporary files
+*.log
+*.tmp
+*.temp
+.DS_Store
+Thumbs.db
+
+# Python helpers
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Secrets / environment
+.env
+.env.*
+!.env.example
+dist/
+dist-debug/
+release-notes.md

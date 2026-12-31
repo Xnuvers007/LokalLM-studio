@@ -1,0 +1,21 @@
+cff-version: 1.2.0
+message: "If you use LokalLM Studio in your research, please cite it using these metadata."
+type: software
+title: "LokalLM Studio"
+abstract: "LokalLM Studio is an Android-local AI studio for downloading, importing, and running LiteRT-LM (.litertlm) and GGUF language models on-device. It provides multi-chat, multimodal attachments, OCR, agent tools, a persistent file workspace, and an OpenAI-compatible HTTP API with a built-in Web UI."
+authors:
+  - name: "Indra (Xnuvers007)"
+    email: "xnuversh1kar4@gmail.com"
+version: "0.2.1"
+date-released: "2026-12-31"
+repository-code: "https://github.com/Xnuvers007/LokalLM-Studio"
+url: "https://github.com/Xnuvers007/LokalLM-Studio"
+keywords:
+  - Android
+  - large language models
+  - on-device AI
+  - LiteRT-LM
+  - GGUF
+  - llama.cpp
+  - edge AI
+  - OpenAI-compatible API
